@@ -174,6 +174,10 @@ class RunHandle:
         default=None, init=False, repr=False, compare=False
     )
     _persist_generation: int = field(default=0, init=False, repr=False, compare=False)
+    # The paused reopen's write while it is pending: the run is not evicted meanwhile.
+    _reopen: Optional["asyncio.Task[Any]"] = field(
+        default=None, init=False, repr=False, compare=False
+    )
     # Live durability health, separate from the workflow function's outcome.
     _persistence_error: Optional[str] = field(default=None, init=False, repr=False, compare=False)
     # ``(events, length, last event, status, (phase, last_log, ended_at))`` as
@@ -554,7 +558,11 @@ class RunRegistry:
     async def _evict_async(self) -> None:
         while len(self._runs) > self._max_runs:
             rid = next(
-                (rid for rid, h in self._runs.items() if h.status not in ACTIVE_STATUSES),
+                (
+                    r
+                    for r, h in self._runs.items()
+                    if not (h.status in ACTIVE_STATUSES or h._reopen is not None)
+                ),
                 None,
             )
             if rid is None:
@@ -733,7 +741,8 @@ class RunRegistry:
         # and that copy is written even if a newer checkpoint arrives before its
         # turn. Behind a write in flight it is copied only once this checkpoint
         # holds the lock and is still the newest, so a replaced one copies nothing.
-        payload = None if lock.locked() else handle.to_store_json()
+        # A pending paused reopen counts as that write: its record is not shown yet.
+        payload = None if lock.locked() or handle._reopen is not None else handle.to_store_json()
 
         async def _write_latest() -> bool:
             async with lock:
@@ -834,6 +843,47 @@ class RunRegistry:
         if persist:
             self._persist(handle)
         return True
+
+    async def reopen_host_run_paused_async(self, run_id: str, *, task_id: str) -> bool:
+        """Reopen an ended host run paused, saved before memory shows it (``OSError`` if not).
+
+        Like ``persist_async``, it queues on the run's write lock as the newest checkpoint
+        and copies the record only once it holds that lock.
+        """
+        if (handle := self._runs.get(run_id)) is None:
+            return False
+        handle._persist_generation += 1
+        lock = handle._persist_lock = handle._persist_lock or asyncio.Lock()
+
+        def _state() -> tuple[Any, ...]:
+            return (list(handle.events), handle.status, handle.result, handle.error, handle.task_id)
+
+        async def _commit() -> bool:
+            async with lock:
+                if self._runs.get(run_id) is not handle:
+                    return False
+                ended = _state()
+                if not self.reopen_host_run(run_id, task_id=task_id, persist=False):
+                    return False
+                handle.status = STATUS_PAUSED
+                if self._store is None or not handle.allows_persistence:
+                    return True
+                new = _state()
+                record = handle.to_store_json()
+                handle.events[:], handle.status, handle.result, handle.error, handle.task_id = ended
+                handle._persistence_error = await asyncio.to_thread(
+                    self._persist_snapshot, run_id, record
+                )
+                if handle._persistence_error is not None:
+                    raise OSError(handle._persistence_error)
+                handle.events[:], handle.status, handle.result, handle.error, handle.task_id = new
+                return self._runs.get(run_id) is handle
+
+        handle._reopen = asyncio.create_task(_commit())
+        try:
+            return bool(await _await_owned(handle._reopen))
+        finally:
+            handle._reopen = None
 
     def load_persisted(self) -> int:
         """Rehydrate runs from the store on startup. Returns the count loaded.
@@ -950,6 +1000,10 @@ class RunRegistry:
 
     async def cancel(self, run_id: str) -> bool:
         h = self._runs.get(run_id)
+        if h is not None and h._reopen is not None:
+            # Decide on the state a pending paused reopen writes; its failure keeps it ended.
+            await asyncio.wait({h._reopen})
+            h = self._runs.get(run_id)
         if h is None or h.status != STATUS_RUNNING or h.task is None:
             return False
         # The event commits the outcome before background completion cleanup.
