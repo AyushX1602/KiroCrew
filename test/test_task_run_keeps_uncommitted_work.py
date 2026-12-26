@@ -172,7 +172,8 @@ async def test_the_notice_names_the_kept_folder_and_says_the_work_is_uncommitted
     assert named in lines, done[0]
     at = lines.index(named)
     assert lines[at + 1 : at + 3] == [
-        "Not committed: a step's commit failed, so its work is only in this folder",
+        "Worktree kept: it holds a step's uncommitted work or a nested git repository,"
+        " which the branch does not",
         f"Branch: `{run.branch_name}` (checked out in that folder)",
     ]
     assert (Path(run.worktree_path) / "cart.py").is_file()
