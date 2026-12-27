@@ -483,6 +483,7 @@ if (!REMOTE_GATEWAY && process.platform === "darwin") {
     reportState: (s) => {
       const state = { live: s?.live === true, listening: s?.listening === true };
       if (typeof s?.tray === "string") state.tray = s.tray;
+      if (s?.show === true) state.show = true;
       return ipcRenderer.invoke("desktop-agent:state", state);
     },
     hidePanel: () => ipcRenderer.send("desktop-agent:hide"),

@@ -296,7 +296,7 @@ declare global {
      *  (the panel's document went away while it waited, or the app's gate
      *  refused the sender): the panel asks for a run only after a live report
      *  the app took, so the app can stop that run if the panel goes away. */
-    reportState: (state: { live: boolean; listening: boolean; tray?: DesktopAgentTrayFace }) => Promise<boolean>
+    reportState: (state: { live: boolean; listening: boolean; tray?: DesktopAgentTrayFace; show?: boolean }) => Promise<boolean>
     hidePanel: () => void
     /** Clicks go to what lies under the panel's window (true) while the pointer is
      *  over one of its clear corners. Absent in an app that predates it. */

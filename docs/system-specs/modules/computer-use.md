@@ -9800,6 +9800,54 @@ a second press (`escalate=False`). The answer waits `STOP_WAIT_SECS`; past it th
 Stop for, and every ask answers `desktop_agent_busy`. A second press joins the same work. The
 hold refuses all desktop acts from the first moment.
 
+**Routines** (`dashboard/desktop_routine.py`). A routine is a scheduled job that works in
+apps as a run of the desktop agent (`CronJob.works_in_apps`). Only `cron_add` with
+`works_in_apps: true` makes one, with a name, a message and a time and nothing else, no channel
+either, at most once a day since every run opens a chat, and only from the panel's own chat
+while its turn does the person's own request (`refusal`): the call's session is that chat's, the
+run is running and is that chat's, and the turn is the owner's (`_turn_owner_sent`). So a
+sub-agent, a job, a routine's own turn, an app, another chat and anyone else's words make none.
+A call that did not come through the gateway's route is refused
+(`CallerContext.works_in_apps`). While sub-agents of the panel's request still work, the owner's
+own words in that chat on the chat page count as theirs. **No card is shown for it**: the
+repository owner decided so on 2026-12-26. Whatever the chat's own permission mode asks for
+before `cron_add` stays (Normal asks, Trust and YOLO do not). The tool's answer has the agent say
+the routine's name, its time, the app it will work in and that it is removed on the Schedule
+page. It is stored at its very time (`strict_schedule`).
+
+The mark counts only as Kiro Crew wrote it: the record of a routine is signed as an auto
+approval is (`auto_vouch`), and one that was changed outside loses it. So does one that
+an update changes in anything it stores but its name, its folder and its note (`apply_job_update`),
+from the Schedule page, the tool or the CLI; pause and resume are no update. The job is paused with it, with a note on
+the Schedule page (`CronJob.end_routine`), and an import does the same, listed in its summary:
+resumed, it is an ordinary job. Any other job the panel makes is an ordinary job from the start.
+
+When one is due, the scheduler hands it over (`cron_fire._cron_callback`). It never waits. In
+this order: a one-shot more than `LATE_SECS` (10 minutes) past its time is missed, unless the
+person runs it by hand; no run goes on or is being stopped, and no desktop chat has a turn or an
+ask's words on their way; the scheduler's gates (the host sign-in wait and the fire-time
+governance); the mark could be checked; fewer than `MAX_LIVE_SLOTS` chats are open; the feature
+preview and Computer Use are on; the screen is not locked, and that could be read; and the panel
+answered in time (`panel_takes_run`, the question of `open_in_app` with `run: true`), which it
+does with Ask Kiro Crew on in the app and once the app took its report of a run. That report says
+`show`: the app first puts a hidden panel on the screen, without the keys, and takes the report
+only when its window is visible (`broughtUp`), so Stop and the run's cards are there to see. The
+panel answers only once it was opened since the app started, and stays on the screen after the
+run. Then it opens a new panel chat, as New does, which is
+the panel's chat from then on, recorded as made by `cron:<job id>`, and starts its run as an ask
+does (`DesktopAgent.start`), so Stop, the takeover pause, the sub-agents, the cards and the chat's
+own permission mode are an ask's. The job's `approval_mode` is not read. A notice opens the chat
+and names the routine (`meta.routine`), and the opened run in the panel shows that name above its
+steps, beside Stop, so a person who comes back sees what started it.
+
+Anything missing skips the run (`run_skipped`: neither a success nor a failure) with one line in
+the job's history, such as "Not run: the Mac was locked". The person's Stop is recorded the same
+way with `run_row`, as "Stopped by you", and ends the run, not the schedule. The history row
+of a skipped run of any job has the status `skipped` and that of a stopped one `stopped`; the
+Schedule page shows them as a grey "Not run", with no duration, and a grey "Stopped". A turn that
+ends on an error, or with no answer, is the job's failure: it counts toward the job's auto-pause
+and tells the person as any job's does. The job's `timeout_secs` ends the run as a Stop does.
+
 - **Step 1c of the chokepoint.** For a desktop caller a mutating tool
   (`MUTATING_TOOLS`) runs only while the run is `running` and the caller's root is
   the run's own session. A caller with an unattested key has no root, and is a
@@ -12555,6 +12603,7 @@ Pinned by `test_desktop_agent_drawing_items.py`, `test_desktop_agent_drawing_chi
 | `dashboard/handlers/computer_use_live.py` | The live stream's two owner-only routes, visibility and ack, and the hub's binding to the dashboard |
 | `dashboard/handlers/computer_use_desktop_agent.py` | The desktop agent panel's eight owner-only routes, its `State`, the identity lookups it installs and the state frame it pushes |
 | `dashboard/desktop_run_end.py` | When the desktop agent's run is over (its turn, its sub-agents, their reports), the watch that ends it where no turn does, and what the one Stop ends |
+| `dashboard/desktop_routine.py` | A scheduled job that works in apps: who may make one, and a run of it in a new panel chat |
 | `subagent_manager/spawn_tree.py` | One chat's whole spawn tree: what of it still has work, and a stop of all of it |
 | `dashboard/handlers/computer_use_settings_window.py` | The desktop agent's ninth route, System Settings' window frame for the permission guide, behind the same gate and the keystone |
 | `dashboard/desktop_agent_sessions.py` | The desktop agent chat's session tools: which chat they answer (`desktop_chat_of`, `with_desktop_tools`), the roster from the owner's sidebar less the rows they never read, the overview and what an open names |

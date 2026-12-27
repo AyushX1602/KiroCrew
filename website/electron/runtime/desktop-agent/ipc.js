@@ -231,13 +231,19 @@ function registerDesktopAgentIpc({ ipcMain, assertLocalDashboard, inputWatch, ag
   // the panel goes away. A report that waited on the gate while the panel went
   // away answers false: its turn finds no panel. `tray` is the menu bar
   // item's face from a closed list (tray-face.js `TRAY_FACES`); a missing or
-  // unknown one reads as `rest`.
+  // unknown one reads as `rest`. `show`: a run nobody at the panel started, so a hidden
+  // panel comes up first, and it is taken only once the window is on the screen.
   ipcMain.handle("desktop-agent:state", async (event, state) => {
     if (!state || typeof state !== "object") return false;
     const live = state.live === true;
     const listening = state.listening === true;
     const tray = reportedTrayFace(state.tray);
-    return fromPanel(event, "desktop-agent:state", () => agent.reportState({ live, listening, tray }));
+    const show = state.show === true;
+    let took = false;
+    const ran = await fromPanel(event, "desktop-agent:state", () => {
+      took = agent.reportState({ live, listening, tray, show }) !== false;
+    });
+    return ran && took;
   });
 
   ipcMain.on("desktop-agent:hide", (event) => fromPanel(event, "desktop-agent:hide", () => agent.hidePanel()));

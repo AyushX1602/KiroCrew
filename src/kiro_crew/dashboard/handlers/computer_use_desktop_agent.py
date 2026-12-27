@@ -165,6 +165,11 @@ DESKTOP_AGENT_HELPERS = (
     "When the person asks for a separate job while you work, or two parts of the job can be done "
     "side by side in different apps, give it to a sub-agent and go on."
 )
+#: The request entry's line for work at a time (``dashboard.desktop_routine``).
+DESKTOP_AGENT_ROUTINES = (
+    "For work in their apps at a later time or again and again, call cron_add with "
+    "works_in_apps true, and tell them its name, its time, the app it works in and that it is removed on the Schedule page."
+)
 #: The pending-context source the request entry is seated under.
 CONTEXT_SOURCE = "desktop agent"
 #: How long the request entry stays seatable: one ask, answered soon after.
@@ -688,6 +693,7 @@ def bind_desktop_agent(app: web.Application, *, is_macos: Callable[[], bool] = _
         return
     agent = DesktopAgent(state, is_macos=is_macos)
     app[_AGENT_KEY] = agent
+    state._desktop_agent = agent
     identity.install_lookups(slot_origin=slot_origin_lookup(state), parent_of=parent_lookup(state))
     agent.hold.set_listener(agent.run_changed)
 
@@ -704,6 +710,12 @@ def bind_desktop_agent(app: web.Application, *, is_macos: Callable[[], bool] = _
 
     app.on_startup.append(_capture_loop)
     app.on_cleanup.append(_unbind)
+
+
+def bound_agent(state: Any) -> "DesktopAgent | None":
+    """*state*'s desktop agent, for work that has no request; ``None`` before it is bound."""
+    agent = getattr(state, "_desktop_agent", None)
+    return agent if isinstance(agent, DesktopAgent) else None
 
 
 def computer_use_turned_off() -> None:
@@ -943,13 +955,27 @@ async def api_desktop_agent_stop(request: web.Request) -> web.Response:
         if agent.stop is not None and not agent.stop.work.done():
             agent.stop.press_again()  # no ask is taken meanwhile: it is the same run's
         else:
-            agent.stop = desktop_run_end.RunStop(agent.state, run, agent.run_slot(run))
-            agent.stop.work.add_done_callback(agent.stop_is_over)
+            begin_stop(agent, run)
         await asyncio.wait({agent.stop.work}, timeout=desktop_run_end.STOP_WAIT_SECS)
     elif (slot := agent.current_slot()) is not None:
         await _stop_turn(agent.state, slot)
     _audit(request, OP_STOP, "ok")
     return web.json_response(await agent.payload())
+
+
+def begin_stop(agent: DesktopAgent, run: Any) -> None:
+    """End all that *run*, whose hold is stopped, started."""
+    from kiro_crew.dashboard import desktop_run_end
+
+    agent.stop = desktop_run_end.RunStop(agent.state, run, agent.run_slot(run))
+    agent.stop.work.add_done_callback(agent.stop_is_over)
+
+
+def stop_run(agent: DesktopAgent) -> None:
+    """Stop the run that goes on, with nobody at a button: a routine's time is over."""
+    from kiro_crew.computer_use.desktop_agent import hold
+
+    begin_stop(agent, agent.hold.stop(hold.REASON_PERSON, ending=True))
 
 
 async def api_desktop_agent_pause(request: web.Request) -> web.Response:
@@ -1215,6 +1241,7 @@ def request_entry_text(front: PromptFront, *, screenshots: bool) -> str:
         DESKTOP_AGENT_SESSIONS_ROUTING,
         DESKTOP_AGENT_DRAWING,
         DESKTOP_AGENT_HELPERS,
+        DESKTOP_AGENT_ROUTINES,
     ]
     return "\n".join(lines)
 

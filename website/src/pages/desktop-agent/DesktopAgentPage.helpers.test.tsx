@@ -34,6 +34,20 @@ async function parentDone(run: DesktopAgentRun) {
   return { ...view, to }
 }
 
+describe('a run that a routine started', () => {
+  it('says so in the opened run, beside its Stop', async () => {
+    const view = mount(state('running'))
+    await viewIs('mark')
+    act(() => {
+      view.store.dispatch(appendSlotMessage({ slot: SLOT, message: { role: 'notice', content: 'Routine: Weekday summary', cls: 'msg msg-info', meta: { routine: 'Weekday summary' } } }))
+      view.store.dispatch(appendSlotMessage({ slot: SLOT, message: tool('call-1', { done: true }) }))
+    })
+    await openIsland()
+    expect(screen.getByTestId('desktop-agent-routine')).toHaveTextContent(i18nT('desktopAgent.panel.routine', { name: 'Weekday summary' }))
+    expect(screen.getByTestId('desktop-agent-stop')).toBeInTheDocument()
+  })
+})
+
 describe('a run whose helpers work on', () => {
   it('stays live with its Stop, from their own frames before the State says so, and is done after both', async () => {
     const view = await parentDone(RUNNING)
