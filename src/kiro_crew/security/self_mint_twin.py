@@ -977,6 +977,18 @@ def _read_bindings(commands: "list[object]") -> "dict[str, str]":
     return found
 
 
+_STDIN_PATH_RE = re.compile(r"(?:^|/)(?:dev/stdin|dev/fd/0|proc/(?:self|thread-self|\d+)/fd/0)$")
+
+
+def _is_stdin_path(word: str) -> bool:
+    """Whether *word* names standard input once ``.``, ``..`` and repeated ``/`` are
+    folded (``/dev/./stdin``, ``//dev/fd//0``); a relative spelling ending in one of
+    these names counts too, as its working directory is unknown here."""
+    import posixpath
+
+    return bool(_STDIN_PATH_RE.search(posixpath.normpath(word))) if word else False
+
+
 def _shell_reads_stdin(command: object) -> bool:
     """Whether a shell command reads its script from standard input."""
     words = _frame_words(command)
@@ -991,9 +1003,10 @@ def _shell_reads_stdin(command: object) -> bool:
         return True
     if "-c" in args:
         return False
-    if args == ["/dev/stdin"]:
-        return True
-    return all(arg.startswith("-") for arg in args)
+    operands = [arg for arg in args if not arg.startswith("-")]
+    if operands and _is_stdin_path(operands[0]):
+        return True  # ``bash [options] [--] /dev/stdin [args]`` runs stdin
+    return not operands
 
 
 def _mask_shell_frames(text: str) -> str:
@@ -1117,7 +1130,7 @@ def _extra_shell_frames(
                 # stdin (``source /dev/stdin``), where the redirect supplies
                 # the script. Only that stdin form marks the context unsafe.
                 targets = [word for word in words[program_index + 1 :] if not word.startswith("-")]
-                if targets and targets[0] in {"/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"}:
+                if targets and _is_stdin_path(targets[0]):
                     source_runs = True
                     for doc in command.heredocs:  # type: ignore[attr-defined]
                         add(doc.body, source, position, source_commands, inherited, True)

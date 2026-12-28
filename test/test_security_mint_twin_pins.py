@@ -94,3 +94,29 @@ def test_a_reachable_or_computed_read_reaches_a_later_frame(command: str) -> Non
 
 def test_a_piped_read_still_stays_in_its_subshell() -> None:
     assert security.is_denied("echo x | read cmd <<< token; eval 'kirocrew $cmd --help'") is None
+
+
+_FORWARDER = 'kirocrew(){ command kirocrew "$2"; }'
+_STDIN_ALIASES = [
+    "/dev/./stdin",
+    "//dev/stdin",
+    "/dev//stdin",
+    "/dev/../dev/stdin",
+    "/dev/fd//0",
+    "/proc/self/./fd/0",
+    "/proc/thread-self/fd/0",
+]
+
+
+@pytest.mark.parametrize("path", _STDIN_ALIASES)
+def test_a_sourced_stdin_alias_is_read_as_the_script(path: str) -> None:
+    # The path is folded before it is compared, so the sourced function is seen.
+    command = (
+        f"source {path} <<'EOF'\n{_FORWARDER}\nEOF\nT=$(: \"'\"; echo token); kirocrew logs $T"
+    )
+    assert security.is_denied(command) is not None
+
+
+def test_a_shell_reading_a_stdin_alias_after_options_runs_it() -> None:
+    command = f"bash -- /dev/./stdin <<'EOF'\n{_FORWARDER}\nEOF\nT=$(: \"'\"; echo token); kirocrew logs $T"
+    assert security.is_denied(command) is not None
