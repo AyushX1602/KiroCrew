@@ -31,6 +31,19 @@ describe('SubmitBar draft report', () => {
     expect(onDraftDirtyChange).toHaveBeenLastCalledWith(true)
   })
 
+  it('a submit with the box collapsed sends no instruction and keeps its text', async () => {
+    const onSubmit = vi.fn(() => true)
+    const onDraftDirtyChange = vi.fn()
+    render(<SubmitBar count={1} submitting={false} onSubmit={onSubmit} onDraftDirtyChange={onDraftDirtyChange} />)
+    typeInstruction('keep it short')
+    fireEvent.click(toggle())
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Submit/ })) })
+    expect(onSubmit).toHaveBeenCalledWith(undefined)
+    expect(onDraftDirtyChange).toHaveBeenLastCalledWith(true)
+    fireEvent.click(toggle())
+    expect(box()).toHaveValue('keep it short')
+  })
+
   it('keeps a sent instruction unsent until its delivery succeeds', async () => {
     const onDraftDirtyChange = vi.fn()
     const send = deferred()

@@ -14,7 +14,7 @@ export type SubmitVerdict = void | boolean | string
 
 /** Submit-to-chat bar with an optional "Add overall instruction" affordance. The
  *  free-form note is threaded through as the `extraPrompt` arg only when the
- *  toggle is open, and cleared after submit.
+ *  toggle is open, and cleared once sent; a collapsed box keeps its text.
  *
  *  A refused send answers HERE, beside the button, not in a page-level notice
  *  that a scrolled artifact puts off screen (unless `hostReportsRefusal`). It
@@ -95,8 +95,11 @@ export function SubmitBar({ count, submitting, onSubmit, bleed = false, connecte
     const counted = !!note?.trim()
     if (counted) setNotesInFlight(n => n + 1)
     setError(null)
-    setExtraPrompt('')
-    setShowExtraPrompt(false)
+    // A collapsed box sends nothing, so its text stays for the next submit.
+    if (showExtraPrompt) {
+      setExtraPrompt('')
+      setShowExtraPrompt(false)
+    }
     let verdict: SubmitVerdict | Promise<SubmitVerdict>
     try {
       verdict = onSubmit(note)

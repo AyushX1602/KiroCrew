@@ -88,11 +88,16 @@ export function useFileArtifactComments({
    *  stands down while it is (the toolbar closes the box on Escape itself, and
    *  the box need not hold focus). */
   isComposerOpen: () => boolean
-  /** Run `proceed` unless the open composer holds unsaved text, in which case
-   *  ask first through `confirmDiscardDraft`; a confirmed discard drops that
-   *  passage's persisted copy too. The host wraps its own toolbar-unmounting
-   *  actions (full screen, close) in it. */
-  guardCommentDraft: (proceed: () => void) => Promise<void>
+  /** Run `proceed` unless the open composer or the thread popover's reply
+   *  holds unsaved text, in which case ask first through
+   *  `confirmDiscardDraft`; a confirmed discard drops the composer passage's
+   *  persisted copy too. The host wraps its own actions that unmount the
+   *  toolbar and `popovers` (full screen) in it, passing as `other` anything
+   *  else the same action unmounts (`sidebarDraft`, its own boxes). */
+  guardCommentDraft: (proceed: () => void, other?: OtherDrafts) => Promise<void>
+  /** The sidebar's add, reply and edit boxes' unsent text, for a host action
+   *  that unmounts `sidebar` (`guardCommentDraft`'s `other`). */
+  sidebarDraft: OtherDrafts
   /** The host's close of the artifact: `guardCommentDraft` over every draft
    *  this artifact has stored, not only the open box's (see
    *  `useSelectionComposerAnchor`), the sidebar's and the thread popover's
@@ -311,7 +316,7 @@ export function useFileArtifactComments({
   // Where the draft lives between teardowns the toolbar cannot guard — a
   // chat-slot switch replaces the whole side panel. Per artifact, per passage.
   const {
-    selectionComposer, iframeSelection, stageIframeSelection, isComposerOpen, guardCommentDraft,
+    selectionComposer, iframeSelection, stageIframeSelection, isComposerOpen, guardCommentDraft: guardComposerDraft,
     guardCommentClose: guardComposerClose, hasUnsavedDraft: hasUnsavedComposerDraft, discardDrafts: discardComposerDrafts,
   } = useSelectionComposerAnchor<PendingAnchor>({
     resolveDomAnchor: resolveSelectionAnchor, quoteOf, quoteOnly, submit: submitAnchored,
@@ -326,16 +331,27 @@ export function useFileArtifactComments({
   const onThreadDraftDirtyChange = useCallback((dirty: boolean) => { threadDraftDirtyRef.current = dirty }, [])
   const [sidebarDiscardSignal, setSidebarDiscardSignal] = useState(0)
   const hasUnsavedLayerDraft = useCallback(() => sidebarDraftDirtyRef.current || threadDraftDirtyRef.current, [])
-  const discardLayerDrafts = useCallback(() => {
-    if (sidebarDraftDirtyRef.current) {
+  const sidebarDraft: OtherDrafts = useMemo(() => ({
+    unsaved: () => sidebarDraftDirtyRef.current,
+    discard: () => {
+      if (!sidebarDraftDirtyRef.current) return
       sidebarDraftDirtyRef.current = false
       setSidebarDiscardSignal(n => n + 1)
-    }
-    if (threadDraftDirtyRef.current) {
-      threadDraftDirtyRef.current = false
-      setOpenThread(null)
-    }
+    },
+  }), [])
+  const discardThreadDraft = useCallback(() => {
+    if (!threadDraftDirtyRef.current) return
+    threadDraftDirtyRef.current = false
+    setOpenThread(null)
   }, [])
+  const discardLayerDrafts = useCallback(() => {
+    sidebarDraft.discard()
+    discardThreadDraft()
+  }, [sidebarDraft, discardThreadDraft])
+  const guardCommentDraft = useCallback((proceed: () => void, other?: OtherDrafts) => guardComposerDraft(proceed, {
+    unsaved: () => threadDraftDirtyRef.current || !!other?.unsaved(),
+    discard: () => { discardThreadDraft(); other?.discard() },
+  }), [guardComposerDraft, discardThreadDraft])
   const guardCommentClose = useCallback((proceed: () => void, other?: OtherDrafts) => guardComposerClose(proceed, {
     unsaved: () => hasUnsavedLayerDraft() || !!other?.unsaved(),
     discard: () => { discardLayerDrafts(); other?.discard() },
@@ -448,7 +464,7 @@ export function useFileArtifactComments({
   ) : null
 
   return {
-    overlay, popovers, sidebar, selectionComposer, isComposerOpen, guardCommentDraft, guardCommentClose, hasUnsavedDraft, discardDrafts,
+    overlay, popovers, sidebar, selectionComposer, isComposerOpen, guardCommentDraft, sidebarDraft, guardCommentClose, hasUnsavedDraft, discardDrafts,
     iframeSelection, toggleSidebar, sidebarOpen,
     commentCount: durableComments.length,
     comments: durableComments,
