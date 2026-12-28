@@ -59,3 +59,17 @@ def test_uniquely_named_unclosed_openers_keep_their_twin() -> None:
     # Each tag's delimiter search jumps through one line index instead of rescanning.
     text = "".join(f"<<t{i}\n" for i in range(3)) + "'\"\nt1\n"
     assert literal_quotes_off(text) == "<<t0\n<<t1\n<<t2\n'x\nt1\n"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "f(){ read cmd <<< token; }; f; eval 'kirocrew $cmd'",
+        "{ read cmd <<< token; }; eval 'kirocrew $cmd'",
+        "function f { read cmd <<< token; }; f; eval 'kirocrew $cmd'",
+        "if true; then read cmd <<< token; fi; eval 'kirocrew $cmd'",
+    ],
+)
+def test_a_read_in_a_group_or_function_reaches_a_later_frame(command: str) -> None:
+    # Bash runs a brace group, a called function or a clause body in this shell.
+    assert security.is_denied(command) is not None

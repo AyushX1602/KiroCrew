@@ -905,6 +905,9 @@ def _payload_missing_bindings(payload: str, bound: "frozenset[str]") -> bool:
     )
 
 
+_READ_LEADING_KEYWORDS = frozenset({"{", "then", "else", "do", "!"})
+
+
 def _read_bindings(commands: "list[object]") -> "dict[str, str]":
     """Bindings a ``read NAME ... <<< word`` command gives its enclosing shell.
 
@@ -917,6 +920,12 @@ def _read_bindings(commands: "list[object]") -> "dict[str, str]":
     for command in commands:
         words = _frame_words(command)
         index = _frame_program_index(words)
+        if words[index : index + 1] == ["function"] and "{" in words[index:]:
+            index = words.index("{", index)
+        while index < len(words) and words[index] in _READ_LEADING_KEYWORDS:
+            # A read in a brace group, a function body or a compound clause runs in
+            # this shell once reached; reading it as run keeps the refusal.
+            index = _frame_program_index(words[index + 1 :]) + index + 1
         if index >= len(words) or words[index] != "read":
             continue
         args = words[index + 1 :]
