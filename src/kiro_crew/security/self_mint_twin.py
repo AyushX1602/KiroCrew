@@ -329,6 +329,50 @@ def _arithmetic_command(text: str, at: int, escaped: "set[int]") -> bool:
     return _word_before_span(text, at)[0] == "for"
 
 
+def _delimiter_lines(text: str) -> "dict[tuple[str, bool, str], list[int]]":
+    """Each line start of *text* under the keys a here-document delimiter search reads.
+
+    ``("=", strip, line)`` holds lines equal to a tag, ``(")", strip, prefix)`` lines
+    whose text before their first ``)`` is a tag; *strip* drops leading tabs. Starts
+    are kept in order, as the delimiter search visits them."""
+    index: "dict[tuple[str, bool, str], list[int]]" = {}
+    start = 0
+    n = len(text)
+    while start <= n:
+        end = text.find("\n", start)
+        end = n if end == -1 else end
+        line = text[start:end]
+        for strip, body_line in ((False, line), (True, line.lstrip("\t"))):
+            index.setdefault(("=", strip, body_line), []).append(start)
+            close = body_line.find(")")
+            if close > 0:
+                index.setdefault((")", strip, body_line[:close]), []).append(start)
+        start = end + 1
+    return index
+
+
+def _next_delimiter(
+    index: "dict[tuple[str, bool, str], list[int]]",
+    tag: str,
+    strip: bool,
+    closes_with_paren: bool,
+    at: int,
+) -> "int | None":
+    """The first line start at or after *at* that can close a body opened by *tag*."""
+    import bisect
+
+    found: "int | None" = None
+    keys = [("=", strip, tag)]
+    if closes_with_paren and tag:
+        keys.append((")", strip, tag))
+    for key in keys:
+        starts = index.get(key, ())
+        k = bisect.bisect_left(starts, at)
+        if k < len(starts) and (found is None or starts[k] < found):
+            found = starts[k]
+    return found
+
+
 def literal_quotes_off(text: str, _depth: int = 0, _data_quotes: bool = False) -> str:
     """*text* with each quote character bash reads as a literal replaced by a letter.
 
@@ -348,7 +392,8 @@ def literal_quotes_off(text: str, _depth: int = 0, _data_quotes: bool = False) -
     # "arith$" are expansions: a word goes on past them.
     stack = ["code"]
     pending: list[tuple[str, bool, bool]] = []  # here-document tags the next newline starts
-    no_close: "dict[tuple[str, bool, bool], int]" = {}  # first offset a tag has no delimiter after
+    delimiters: "dict[tuple[str, bool, str], list[int]] | None" = None  # built on first use
+    next_arith = -1  # offset of the next ``((`` at or after the last unclosed body
     closes = _paren_closes(text) if "((" in text else {}
     escaped: set[int] = set()  # characters a backslash makes literal
     word_ends: set[int] = set()  # closes of an expansion, which do not end a word
@@ -655,10 +700,18 @@ def literal_quotes_off(text: str, _depth: int = 0, _data_quotes: bool = False) -
             unclosed = False
             for tag, strip, closes_with_paren in pending:
                 body_start = at
-                known = no_close.get((tag, strip, closes_with_paren))
-                # A delimiter search that failed from an earlier offset fails from
-                # any later one: skip it, so unclosed openers stay linear.
-                while at <= n and (known is None or body_start < known):
+                fast = ")" not in tag
+                if fast and delimiters is None:
+                    delimiters = _delimiter_lines(text)
+                while at <= n:
+                    if fast:
+                        # Jump to the next line that can close this body, so a run of
+                        # unclosed openers reads each line once rather than per opener.
+                        found = _next_delimiter(delimiters, tag, strip, closes_with_paren, at)
+                        if found is None:
+                            at = n + 1
+                            continue
+                        at = found
                     end = text.find("\n", at)
                     end = n if end == -1 else end
                     line = text[at:end]
@@ -693,9 +746,6 @@ def literal_quotes_off(text: str, _depth: int = 0, _data_quotes: bool = False) -
                         break
                     at = end + 1
                 else:
-                    no_close[(tag, strip, closes_with_paren)] = min(
-                        body_start, n + 1 if known is None else known
-                    )
                     unclosed = True
                     at = body_start
                     break
@@ -707,8 +757,10 @@ def literal_quotes_off(text: str, _depth: int = 0, _data_quotes: bool = False) -
                 pending = []
                 escaped = set()
                 word_ends = set()
-                body = text[at:]
-                closes = _paren_closes(body) if "((" in body else {}
+                if next_arith < at:
+                    found_arith = text.find("((", at)
+                    next_arith = n + 1 if found_arith == -1 else found_arith
+                closes = _paren_closes(text[at:]) if next_arith <= n else {}
                 if closes:
                     closes = {k + at: v + at for k, v in closes.items()}
                 i = at

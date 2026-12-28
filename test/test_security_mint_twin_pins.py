@@ -53,3 +53,9 @@ def test_unclosed_here_document_openers_keep_their_twin() -> None:
     # A delimiter search that failed once is not repeated; the twin is unchanged.
     text = "<<a\n" * 3 + "'\""
     assert literal_quotes_off(text) == "<<a\n" * 3 + "'x"
+
+
+def test_uniquely_named_unclosed_openers_keep_their_twin() -> None:
+    # Each tag's delimiter search jumps through one line index instead of rescanning.
+    text = "".join(f"<<t{i}\n" for i in range(3)) + "'\"\nt1\n"
+    assert literal_quotes_off(text) == "<<t0\n<<t1\n<<t2\n'x\nt1\n"
