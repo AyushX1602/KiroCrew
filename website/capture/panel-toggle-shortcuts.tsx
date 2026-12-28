@@ -5,13 +5,15 @@
  * the full SPA needs a live gateway plus a dashboard credential — without one
  * the shell renders the Kiro CLI prerequisite gate instead. This mounts the
  * REAL ShortcutsPanel / ShortcutsModal against the REAL stylesheet and theme
- * tokens. Both surfaces read only localStorage, so no API seeding is needed.
+ * tokens. Both surfaces read localStorage; the split key's row also asks for the
+ * Split View setting, seeded as on in its own scene and as off in the others.
  *
  * Scene + theme come from the query string: ?scene=settings&theme=dark
  * Scenes:
  *   settings          — Settings → Shortcuts panel, factory defaults
  *   settings-custom   — same panel with a recorded custom chord + a cleared toggle
  *   modal             — the Alt+K modal listing the panel toggles
+ *   split-view        — the panel while Split View is on, with the split key's row
  */
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -48,6 +50,8 @@ await initI18n()
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchOnMount: false } },
 })
+
+qc.setQueryData(['dashboardConfig'], { session_grid: scene === 'split-view' })
 
 createRoot(document.getElementById('root')!).render(
   <Provider store={store}>

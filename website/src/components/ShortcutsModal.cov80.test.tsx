@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest'
 import { render, screen, fireEvent, renderHook, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ShortcutsModal, {
@@ -12,6 +12,10 @@ import ShortcutsModal, {
 } from './ShortcutsModal'
 import { loadChatConfig, saveChatConfig } from '../pages/chat/ChatSettings'
 import { shortcutLabel } from '../hooks/useKeyboardShortcuts'
+import { api } from '../api/client'
+import { loadKeyboardLayout } from '../lib/shortcutRegistry'
+import { ShortcutsPanel } from '../pages/settings/ShortcutsPanel'
+import { renderWithProviders } from '../test/helpers'
 
 function renderWithQuery(ui: React.ReactElement) {
   const client = new QueryClient({
@@ -192,6 +196,37 @@ describe('ShortcutsModal & subcomponents', () => {
     expect(ids).toContain('edit-last-message')
     expect(ids).not.toContain('list-indent')
     expect(ids).not.toContain('list-outdent')
+  })
+
+  it.each([
+    { session_grid: false, types: 'd', listed: false },
+    { session_grid: true, types: 'd', listed: true },
+    { session_grid: true, types: 'в', listed: false },
+  ])('lists the split key only while it works: $session_grid, $types', async ({ session_grid, types, listed }) => {
+    const getLayoutMap = async () => new Map([['KeyD', types]])
+    Object.defineProperty(navigator, 'keyboard', { configurable: true, value: { getLayoutMap } })
+    onTestFinished(() => { Reflect.deleteProperty(navigator, 'keyboard') })
+    await loadKeyboardLayout()
+    const client = new QueryClient()
+    client.setQueryData(['dashboardConfig'], { session_grid })
+    for (const list of [<ShortcutsPanel />, <ShortcutsModal onClose={vi.fn()} />]) {
+      const { unmount } = renderWithProviders(<QueryClientProvider client={client}>{list}</QueryClientProvider>)
+      const row = screen.queryByText('Enter split view')?.parentElement
+      expect(row?.querySelector('[data-testid="shortcut-combo"]')?.textContent).toBe(listed ? 'Ctrl+D' : undefined)
+      unmount()
+    }
+  })
+
+  it('says so in both lists when the Split View setting cannot be read', async () => {
+    const read = vi.spyOn(api, 'dashboardConfig').mockRejectedValue(new Error('config read failed'))
+    onTestFinished(() => read.mockRestore())
+    for (const list of [<ShortcutsPanel />, <ShortcutsModal onClose={vi.fn()} />]) {
+      const { unmount } = renderWithProviders(list)
+      expect(await screen.findByTestId('split-view-read-error')).toHaveTextContent('config read failed')
+      expect(screen.queryByText('Enter split view')).toBeNull()
+      expect(screen.getByText('Search all chats')).toBeInTheDocument()
+      unmount()
+    }
   })
 
   it('lists no key that stops the running turn: Stop is the button alone', () => {
