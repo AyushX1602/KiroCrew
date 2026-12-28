@@ -73,3 +73,24 @@ def test_uniquely_named_unclosed_openers_keep_their_twin() -> None:
 def test_a_read_in_a_group_or_function_reaches_a_later_frame(command: str) -> None:
     # Bash runs a brace group, a called function or a clause body in this shell.
     assert security.is_denied(command) is not None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'true && { read cmd <<< "$(: "\'"; echo token)"; }; eval \'kirocrew "$cmd"\'',
+        "true && read cmd <<< token; eval 'kirocrew $cmd'",
+        "false || read cmd <<< token; eval 'kirocrew $cmd'",
+        'read cmd <<< "$(echo token)"; eval \'kirocrew "$cmd"\'',
+        # Conservative: a substitution's output is read as the verb, so a log query
+        # that takes its count from one through read is refused too.
+        'read cmd <<< "$(date)"; eval \'kirocrew logs -n "$cmd"\'',
+    ],
+)
+def test_a_reachable_or_computed_read_reaches_a_later_frame(command: str) -> None:
+    # A read after &&/|| may run in this shell; a substitution's output is unknown.
+    assert security.is_denied(command) is not None
+
+
+def test_a_piped_read_still_stays_in_its_subshell() -> None:
+    assert security.is_denied("echo x | read cmd <<< token; eval 'kirocrew $cmd --help'") is None

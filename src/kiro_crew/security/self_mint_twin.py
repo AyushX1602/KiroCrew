@@ -962,6 +962,10 @@ def _read_bindings(commands: "list[object]") -> "dict[str, str]":
         from .shell_normalizer_walk import _dequote_token
 
         value = _dequote_token(stdin_value).strip()
+        if "\x01" in value:
+            # A substitution's output is unknown here; read it as the mint verb, so a
+            # CLI frame that runs the value keeps its refusal.
+            value = value.replace("\x01", "token")
         if len(names) == 1:
             found[names[0]] = value
         else:
@@ -1312,6 +1316,8 @@ def _bindings_before(
     reads: "list[tuple[int, str, str]]" = []
     depth = 0
     conditional = False
+    piped = False
+    unreachable = False
     for command in read_commands(twin_source, heredocs=True):
         if not command.words:
             if command.separator == "(":
@@ -1322,6 +1328,18 @@ def _bindings_before(
         start = command.words[0].start
         if start >= position:
             break
+        if (
+            depth == 0
+            and conditional
+            and not piped
+            and not unreachable
+            and command.separator not in {"|", "|&"}
+        ):
+            # A read on the right of &&/|| may run in this shell: bind it, so any
+            # reachable value is judged, but let no assignment or unset there drop
+            # an earlier one.
+            for name, value in _read_bindings([command]).items():
+                reads.append((start, name, value))
         if depth == 0 and not conditional:
             end = command.words[-1].end
             for token in _self_tokens(twin_source[start:end], resolve=False):
@@ -1341,6 +1359,12 @@ def _bindings_before(
         # A read on the right of &&/|| or in a pipeline does not definitely
         # run in this shell; a subshell's read never writes the parent.
         conditional = command.separator in {"&&", "||", "|", "|&"}
+        piped = command.separator in {"|", "|&"}
+        # ``false && x`` and ``true || x`` never run x.
+        words_now = _frame_words(command)
+        unreachable = (words_now == ["false"] and command.separator == "&&") or (
+            words_now in (["true"], [":"]) and command.separator == "||"
+        )
     exported: "set[str] | None" = None
     if child:
         exported = _exported_names(twin_source[:position])
