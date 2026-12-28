@@ -447,6 +447,8 @@ export function useDesktopAgentPanel() {
     [answered, read],
   )
   const run = answered ? 'idle' : readRun
+  /** Only sub-agents of the run work: the chat's own turn is over. */
+  const helpersOnly = !sending && run === 'running' && !turnRunning && (helpersRun || read?.run.helpers === true)
   // A Stop is over once all it ends has ended: until then the gateway takes no request.
   const live = sending || run === 'running' || run === 'paused' || turnRunning || (run === 'stopped' && read?.run.helpers === true)
   if (controlFailed && !live) setControlFailed(false)
@@ -544,11 +546,15 @@ export function useDesktopAgentPanel() {
   const speaking = useAppSelector(s => s.chat.voicePlaying || s.chat.voicePreparing)
   const liveRef = useRef(live)
   liveRef.current = live
+  const helpersOnlyRef = useRef(helpersOnly)
+  helpersOnlyRef.current = helpersOnly
   const listeningRef = useRef(listening)
   listeningRef.current = listening
   /** The menu bar item's face, as the page rules it (`orbRuling.ts`
    *  `trayFace`): sent with every state report. */
   const [tray, setTray] = useState<TrayFace>('rest')
+  /** The opened run, with the field or a card, is on screen, as the page rules it. */
+  const [runOpen, setRunOpen] = useState(false)
   const capturingRef = useRef(capturing)
   capturingRef.current = capturing
   const modeRef = useRef(mode)
@@ -1152,6 +1158,18 @@ export function useDesktopAgentPanel() {
     focusRequest()
   }, [focusRequest, summonNow])
 
+  // The shortcut's first press while only sub-agents of the run work
+  // (`askFirst`): it opens the run with its field, and the shell takes the next
+  // one as its stop. The press is input on the panel, as the click that activates
+  // it is, or the takeover check would pause the run for it.
+  const onOpenField = useCallback(() => {
+    api.noteDesktopAgentPanelInput().catch(() => {})
+    if ((liveRef.current && !helpersOnlyRef.current) || listeningRef.current) return
+    void summonNow()
+    setSummons(n => n + 1)
+    focusRequest()
+  }, [focusRequest, summonNow])
+
   // The panel's window hid, whatever hid it (the agent turned off, the gateway
   // no longer the app's, the panel's own hide, macOS): with nothing on screen
   // to end it, the listening ends as Stop listening ends it. With no session a
@@ -1163,6 +1181,7 @@ export function useDesktopAgentPanel() {
   // panel's window hidden.
   useEffect(() => bridge?.onShortcut(onShortcut), [bridge, onShortcut])
   useEffect(() => bridge?.onSummon?.(onSummon), [bridge, onSummon])
+  useEffect(() => bridge?.onOpenField?.(onOpenField), [bridge, onOpenField])
   useEffect(() => bridge?.onShellStop(stopLocally), [bridge, stopLocally])
   useEffect(() => bridge?.onPanelHidden?.(onPanelHidden), [bridge, onPanelHidden])
 
@@ -1172,8 +1191,8 @@ export function useDesktopAgentPanel() {
   // it in the shell's queue, so the shell ends on the panel's own state once
   // that send is over.
   useEffect(() => {
-    void Promise.resolve(bridge?.reportState({ live: live || sendsHeard, listening, tray })).catch(() => false)
-  }, [bridge, live, sendsHeard, listening, tray])
+    void Promise.resolve(bridge?.reportState({ live: live || sendsHeard, listening, tray, ...(helpersOnly && !stopping && !listening && !runOpen ? { askFirst: true } : {}) })).catch(() => false)
+  }, [bridge, live, sendsHeard, listening, tray, helpersOnly, stopping, runOpen])
   // The panel can go while its page stays (its feature preview was turned off): no
   // control is left for a reply being read or a recording, so a start that still waits
   // for the microphone's answer, or for the microphone, records nothing (`wanted`).
@@ -1262,6 +1281,8 @@ export function useDesktopAgentPanel() {
     summons,
     tray,
     setTray,
+    runOpen,
+    setRunOpen,
     mode,
     toggleMode,
     fieldInView,
