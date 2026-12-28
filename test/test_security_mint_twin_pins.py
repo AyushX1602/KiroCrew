@@ -5,10 +5,18 @@ verdict the frame readers give. The substitution-budget rows show the twin's rea
 leaves the call's 20 KiB budget where main has it.
 """
 
+import importlib
+
 import pytest
 
 from kiro_crew import security
-from kiro_crew.security.self_mint_twin import literal_quotes_off
+
+
+def literal_quotes_off(text: str) -> str:
+    # Imported at call time so a missing twin fails these two tests, not collection.
+    twin = importlib.import_module("kiro_crew.security.self_mint_twin")
+    return str(twin.literal_quotes_off(text))
+
 
 # Known over-refusals: each names the CLI with a value bound in a frame (or crosses
 # the frame cap) and is refused; bash runs no mint for any of them.
