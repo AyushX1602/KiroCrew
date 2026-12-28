@@ -348,6 +348,7 @@ def literal_quotes_off(text: str, _depth: int = 0, _data_quotes: bool = False) -
     # "arith$" are expansions: a word goes on past them.
     stack = ["code"]
     pending: list[tuple[str, bool, bool]] = []  # here-document tags the next newline starts
+    no_close: "dict[tuple[str, bool, bool], int]" = {}  # first offset a tag has no delimiter after
     closes = _paren_closes(text) if "((" in text else {}
     escaped: set[int] = set()  # characters a backslash makes literal
     word_ends: set[int] = set()  # closes of an expansion, which do not end a word
@@ -654,7 +655,10 @@ def literal_quotes_off(text: str, _depth: int = 0, _data_quotes: bool = False) -
             unclosed = False
             for tag, strip, closes_with_paren in pending:
                 body_start = at
-                while at <= n:
+                known = no_close.get((tag, strip, closes_with_paren))
+                # A delimiter search that failed from an earlier offset fails from
+                # any later one: skip it, so unclosed openers stay linear.
+                while at <= n and (known is None or body_start < known):
                     end = text.find("\n", at)
                     end = n if end == -1 else end
                     line = text[at:end]
@@ -689,6 +693,9 @@ def literal_quotes_off(text: str, _depth: int = 0, _data_quotes: bool = False) -
                         break
                     at = end + 1
                 else:
+                    no_close[(tag, strip, closes_with_paren)] = min(
+                        body_start, n + 1 if known is None else known
+                    )
                     unclosed = True
                     at = body_start
                     break
