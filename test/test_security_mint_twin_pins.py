@@ -1,4 +1,4 @@
-"""Pinned verdicts for the credential-mint twin that review lanes raised on #41129.
+"""Pinned verdicts for the credential-mint twin on spellings review lanes raised.
 
 The conservative refusals below run no mint in bash; each errs closed and keeps the
 verdict the frame readers give. The substitution-budget rows show the twin's reading

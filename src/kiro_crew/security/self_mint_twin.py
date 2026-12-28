@@ -707,6 +707,7 @@ def literal_quotes_off(text: str, _depth: int = 0, _data_quotes: bool = False) -
                     if fast:
                         # Jump to the next line that can close this body, so a run of
                         # unclosed openers reads each line once rather than per opener.
+                        assert delimiters is not None
                         found = _next_delimiter(delimiters, tag, strip, closes_with_paren, at)
                         if found is None:
                             at = n + 1
