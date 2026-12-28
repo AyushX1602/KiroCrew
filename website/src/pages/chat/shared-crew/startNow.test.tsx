@@ -141,6 +141,17 @@ describe('Start now on the queued line', () => {
     expect(queuedAdmissionRow([...messages, { role: 'user', content: 'merged row' } as ChatMessage], true, 'w-merged', [])).toBe(4)
   })
 
+  it('puts the action on a requeued steer that a drain merged after a waiting send', () => {
+    const messages = [
+      { role: 'user', content: 'finished turn' },
+      { role: 'user', content: 'waiting send', meta: { mid: 'm-send', queuedEntryId: 'q-send' } },
+      { role: 'user', content: 'requeued steer', meta: { mid: 'm-steer' } },
+    ] as ChatMessage[]
+    expect(queuedAdmissionRow(messages, true, 'w-merged', ['q-send', 'q-steer'], 'm-steer')).toBe(2)
+    expect(queuedAdmissionRow(messages, true, 'w-merged', ['q-send', 'q-steer'])).toBe(1)
+    expect(queuedAdmissionRow(messages, true, 'w-merged', ['q-send', 'q-steer'], 'm-gone')).toBe(1)
+  })
+
   it('puts no action on a row when the gateway does not say which sends the turn runs', () => {
     const messages = [
       { role: 'user', content: 'finished turn' },
